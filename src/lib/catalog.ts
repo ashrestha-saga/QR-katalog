@@ -31,3 +31,8 @@ export function getCatalog(slug: string): Catalog | undefined {
   const catalog = getConfiguredCatalog();
   return slug === catalog.slug ? catalog : undefined;
 }
+
+/** Brand header subtitle, e.g. Katalog »Die Arztpraxis 2027« */
+export function catalogBrandSubtitle(catalog: Catalog): string {
+  return `Katalog »${catalog.title}«`;
+}

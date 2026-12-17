@@ -11,7 +11,7 @@ import {
   type Ref,
 } from "react";
 import { useStickyAboveFooter } from "@/hooks/useStickyAboveFooter";
-import type { Catalog } from "@/lib/catalog";
+import { catalogBrandSubtitle, type Catalog } from "@/lib/catalog";
 import { setCatalogSession } from "@/lib/catalog-session";
 import { type Product } from "@/lib/mock-data";
 import { requestScanGrant } from "@/lib/request-scan-grant";
@@ -794,11 +794,7 @@ export function WishlistCart({ catalog }: Props) {
     return (
       <CatalogAppShell
         catalog={catalog}
-        brandSubtitle={
-          catalog.edition
-            ? `${catalog.title} · AUSGABE ${catalog.edition}`
-            : catalog.title
-        }
+        brandSubtitle={catalogBrandSubtitle(catalog)}
         brandBadge={positionLabel}
         showCart={false}
         unifiedCard
@@ -855,11 +851,7 @@ export function WishlistCart({ catalog }: Props) {
 
       <CatalogAppShell
         catalog={catalog}
-        brandSubtitle={
-          catalog.edition
-            ? `${catalog.title} · AUSGABE ${catalog.edition}`
-            : catalog.title
-        }
+        brandSubtitle={catalogBrandSubtitle(catalog)}
         brandBadge=""
         unifiedCard
       >

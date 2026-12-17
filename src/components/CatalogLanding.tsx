@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Catalog } from "@/lib/catalog";
+import { catalogBrandSubtitle, type Catalog } from "@/lib/catalog";
 import {
   markArticleScanned,
   parseScannedArticleQr,
@@ -233,12 +233,8 @@ export function CatalogLanding({ catalog }: Props) {
   const [manualError, setManualError] = useState<string | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
 
-  const brandSubtitle = catalog.edition
-    ? `${catalog.title} · AUSGABE ${catalog.edition}`
-    : catalog.title;
-  const landingIssue = catalog.edition
-    ? `${catalog.title} · ${catalog.edition}`
-    : catalog.title;
+  const brandSubtitle = catalogBrandSubtitle(catalog);
+  const landingIssue = catalog.title;
 
   const clearReaderElement = useCallback(() => {
     const el = document.getElementById(READER_ID);
@@ -797,7 +793,7 @@ export function CatalogLanding({ catalog }: Props) {
                   </h2>
                   <p className="landing-option-subtitle">
                     Steht neben jedem Produkt im Katalog, zum Beispiel
-                    VA-170520.
+                    170520.
                   </p>
                 </div>
               </div>
@@ -821,7 +817,7 @@ export function CatalogLanding({ catalog }: Props) {
                       setManualSku(e.target.value);
                       if (manualError) setManualError(null);
                     }}
-                    placeholder="z. B. VA-170520"
+                    placeholder="z. B. 170520"
                     className="input-field"
                     autoComplete="off"
                   />

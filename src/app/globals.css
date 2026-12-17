@@ -845,7 +845,7 @@ body {
   }
 
   .inquiry-modal-close {
-    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-quinary transition hover:bg-porcelain hover:text-secondary;
+    @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-mercury text-[1.5rem] leading-none text-quinary shadow-sm transition duration-200 hover:border-secondary/30 hover:bg-porcelain hover:text-secondary hover:shadow-md active:scale-95;
   }
 
   .inquiry-modal-body {
@@ -1859,11 +1859,19 @@ body {
   }
 
   .site-footer {
-    @apply mt-8 hidden border-t border-mercury bg-white md:block;
+    @apply mt-auto border-t border-mercury bg-white;
   }
 
   .site-footer-inner {
-    @apply mx-auto grid max-w-[1100px] grid-cols-2 gap-6 px-4 py-6 sm:grid-cols-3 sm:gap-10 sm:px-6 sm:py-8;
+    @apply mx-auto grid max-w-[1280px] grid-cols-2 gap-6 px-3 py-6 sm:grid-cols-3 sm:gap-10 sm:px-6 sm:py-8;
+  }
+
+  .site-footer-brand {
+    @apply mt-5;
+  }
+
+  .site-footer-logo {
+    @apply h-7 w-auto sm:h-8;
   }
 
   .site-footer-name {
@@ -1891,7 +1899,11 @@ body {
   }
 
   .site-footer-link {
-    @apply mt-3 inline-block text-sm text-quinary hover:text-secondary hover:underline;
+    @apply mt-3 block text-sm text-quinary hover:text-secondary hover:underline;
+  }
+
+  .site-footer-link + .site-footer-link {
+    @apply mt-2;
   }
 }
 

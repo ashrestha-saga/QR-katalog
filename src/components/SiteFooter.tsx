@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { COMPANY } from "@/lib/company";
 
 function PhoneIcon() {
@@ -119,6 +120,23 @@ export function SiteFooter() {
           >
             Impressum
           </a>
+          <a
+            href={COMPANY.datenschutzUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="site-footer-link"
+          >
+            Datenschutzerklärung
+          </a>
+          <div className="site-footer-brand">
+            <Image
+              src="/logo/main-logo.svg"
+              alt={COMPANY.name}
+              width={163}
+              height={56}
+              className="site-footer-logo"
+            />
+          </div>
         </div>
       </div>
     </footer>

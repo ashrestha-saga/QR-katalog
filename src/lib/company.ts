@@ -17,6 +17,7 @@ export type CompanyInfo = {
   websiteUrl: string;
   kontaktUrl: string;
   impressumUrl: string;
+  datenschutzUrl: string;
 };
 
 /** Resolve an env var, falling back to the default when unset/blank. */
@@ -36,4 +37,8 @@ export const COMPANY: CompanyInfo = {
   websiteUrl: env("COMPANY_WEBSITE_URL", "https://www.merzljak.de"),
   kontaktUrl: env("COMPANY_KONTAKT_URL", "https://www.merzljak.de/kontakt"),
   impressumUrl: env("COMPANY_IMPRESSUM_URL", "https://www.merzljak.de/impressum"),
+  datenschutzUrl: env(
+    "COMPANY_DATENSCHUTZ_URL",
+    "https://www.merzljak.de/datenschutz",
+  ),
 };

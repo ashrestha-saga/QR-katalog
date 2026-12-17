@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Catalog } from "@/lib/catalog";
+import { catalogBrandSubtitle, type Catalog } from "@/lib/catalog";
 import { setCatalogSession } from "@/lib/catalog-session";
 import type { Product } from "@/lib/mock-data";
 import {
@@ -47,11 +47,7 @@ export function ArticleConfigure({
   return (
     <CatalogAppShell
       catalog={catalog}
-      brandSubtitle={
-        catalog.edition
-          ? `${catalog.title} · AUSGABE ${catalog.edition}`
-          : catalog.title
-      }
+      brandSubtitle={catalogBrandSubtitle(catalog)}
       brandBadge=""
       unifiedCard
     >
