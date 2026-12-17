@@ -39,9 +39,9 @@ export function BrandHeader({
           priority
         />
       </Link>
-      {!attached && subtitle ? (
-        <div className="min-w-0 flex-1">
-          <div className="text-center text-[13px] text-quinary">{subtitle}</div>
+      {subtitle ? (
+        <div className="brand-header-subtitle min-w-0 flex-1">
+          <div className="brand-header-subtitle-text">{subtitle}</div>
         </div>
       ) : (
         <div className="min-w-0 flex-1" aria-hidden />

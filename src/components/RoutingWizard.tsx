@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useStickyAboveFooter } from "@/hooks/useStickyAboveFooter";
 import {
   MOCK_HAENDLER,
   type Product,
@@ -34,6 +35,7 @@ import {
   WIZARD_SUCCESS_STEP,
 } from "@/lib/wizard-config";
 import { AppShell } from "./AppShell";
+import { CartIconButton } from "./CartIconButton";
 import {
   GeoHaendlerStep,
   type GeoSelectionTab,
@@ -69,6 +71,8 @@ type Props = {
   wishlistMode?: boolean;
   catalogSlug?: string;
   initialSelection?: Partial<ArticleConfiguration>;
+  /** Prefill variant when opening a child SKU resolved to its parent */
+  initialVariantArtnum?: string;
   onSaveToCart?: (config: ArticleConfiguration) => void;
   useShell?: boolean;
 };
@@ -80,6 +84,7 @@ export function RoutingWizard({
   wishlistMode = false,
   catalogSlug,
   initialSelection,
+  initialVariantArtnum: initialVariantArtnumProp,
   onSaveToCart,
   useShell = true,
 }: Props) {
@@ -101,12 +106,16 @@ export function RoutingWizard({
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
   const shopCheckoutEnabled = isShopCheckoutEnabled();
   const resolvedCatalogSlug = catalogSlug?.trim() || DEFAULT_CATALOG_SLUG;
+  const showArticleMobileSticky =
+    wishlistMode && !WIZARD_HAENDLER_STEP_ENABLED && step === 1;
+  const articleStickyRef = useStickyAboveFooter(showArticleMobileSticky);
 
   const initialVariantArtnum =
-    initialSelection?.product?.sku &&
+    initialVariantArtnumProp?.trim() ||
+    (initialSelection?.product?.sku &&
     initialSelection.product.sku !== product.sku
       ? initialSelection.product.sku
-      : undefined;
+      : undefined);
 
   const variantSelection = useVariantSelection(product, { initialVariantArtnum });
   const displayProduct = variantSelection.displayProduct;
@@ -269,7 +278,7 @@ export function RoutingWizard({
             </p>
           </div>
           <div className="nav-buttons flex-col sm:flex-row">
-            <Link href={`/c/${catalogSlug}/scan`} className="btn-primary">
+            <Link href={`/c/${catalogSlug}`} className="btn-primary">
               Weiteren Artikel scannen
             </Link>
             <Link href={`/c/${catalogSlug}/cart`} className="btn-secondary">
@@ -299,7 +308,7 @@ export function RoutingWizard({
           <div className="nav-buttons">
             {catalogSlug ? (
               <>
-                <Link href={`/c/${catalogSlug}/scan`} className="btn-primary">
+                <Link href={`/c/${catalogSlug}`} className="btn-primary">
                   Weiteren Artikel scannen
                 </Link>
                 <Link href={`/c/${catalogSlug}`} className="btn-secondary">
@@ -397,7 +406,11 @@ export function RoutingWizard({
   }
 
   const wizardShellClass =
-    !useShell && wishlistMode ? "article-page" : "stage-card";
+    !useShell && wishlistMode
+      ? `article-page${
+          showArticleMobileSticky ? " article-page-with-sticky" : ""
+        }`
+      : "stage-card";
 
   /** Catalog flow: product (+ optional dealer) → cart; no separate Bestellung step */
   const wishlistSkipsOrderStep = wishlistMode;
@@ -408,6 +421,36 @@ export function RoutingWizard({
     : WIZARD_ACTIVE_STEPS;
   const showWishlistProgress = wishlistMode && progressTotal > 1;
   const afterProductStep = WIZARD_DEALER_STEP ?? WIZARD_ORDER_STEP;
+
+  function handleProductContinue() {
+    if (
+      wishlistMode &&
+      variantSelection.hasVariants &&
+      !variantSelection.isVariantSelectionComplete
+    ) {
+      const fields = document.querySelectorAll(".article-variant-field");
+      const incompleteIndex = variantSelection.selectedValues.findIndex(
+        (value) => !value
+      );
+      const target =
+        fields[incompleteIndex >= 0 ? incompleteIndex : 0] ??
+        document.querySelector(".article-variant-fields");
+      target?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      const focusable = target?.querySelector(
+        "select, button, input, [tabindex]"
+      ) as HTMLElement | null;
+      focusable?.focus();
+      return;
+    }
+    if (wishlistSkipsOrderStep && !WIZARD_HAENDLER_STEP_ENABLED) {
+      finish();
+      return;
+    }
+    setStep(afterProductStep);
+  }
 
   const wizardBody = (
     <>
@@ -431,102 +474,177 @@ export function RoutingWizard({
 
         {step === 1 && (
           <>
-            {wishlistMode ? (
-              <>
-                {showWishlistProgress ? (
-                  <p className="article-page-label">
-                    Schritt 1 von {progressTotal} · Produkt
-                  </p>
-                ) : (
-                  <p className="article-page-label">Produkt</p>
-                )}
-                <h1 className="article-page-title">
-                  {variantSelection.hasVariants
-                    ? "Variante wählen"
-                    : "Produkt prüfen"}
-                </h1>
-                <p className="article-page-description">
-                  {variantSelection.hasVariants
-                    ? `Du hast ${displayProduct.sku} gescannt. Wähle Optionen und Menge — danach speicherst du den Artikel im Warenkorb.`
-                    : `Du hast ${displayProduct.sku} gescannt. Prüfe die Produktdetails, wähle die Menge und speichere den Artikel im Warenkorb.`}
-                </p>
-              </>
-            ) : null}
-
             <ProductDetailStep
               product={displayProduct}
               variantSelection={variantSelection}
               balancedLayout={wishlistMode}
               quantity={quantity}
+              onQuantityChange={wishlistMode ? setQuantity : undefined}
+              veLabel={wishlistMode ? veLabel : undefined}
+              mediaIntro={
+                wishlistMode ? (
+                  <>
+                    <div className="article-mobile-nav">
+                      <Link
+                        href={`/c/${resolvedCatalogSlug}`}
+                        className="article-mobile-nav-back"
+                        aria-label="Zurück zum Katalog"
+                      >
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden
+                        >
+                          <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                      </Link>
+                      <h1 className="article-mobile-nav-title">
+                        {variantSelection.hasVariants
+                          ? "Ausführung wählen"
+                          : "Artikel prüfen"}
+                      </h1>
+                      <CartIconButton
+                        catalogSlug={resolvedCatalogSlug}
+                        href={`/c/${resolvedCatalogSlug}/cart`}
+                      />
+                    </div>
+                    <div className="article-media-intro">
+                      <Link
+                        href={`/c/${resolvedCatalogSlug}`}
+                        className="article-back-link"
+                      >
+                        <svg
+                          className="article-back-link-icon"
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden
+                        >
+                          <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                        <span>Zurück zum Katalog</span>
+                      </Link>
+                      <h1 className="article-page-title">
+                        {variantSelection.hasVariants
+                          ? "Ausführung wählen"
+                          : "Artikel prüfen"}
+                      </h1>
+                      <p className="article-page-description">
+                        Bestellnummer{" "}
+                        <strong className="font-semibold text-secondary">
+                          {product.sku}
+                        </strong>{" "}
+                        erkannt.
+                        {variantSelection.hasVariants
+                          ? " Wählen Sie Gestellfarbe, Polster und Menge."
+                          : " Prüfen Sie die Details und wählen Sie die Menge."}
+                      </p>
+                    </div>
+                  </>
+                ) : undefined
+              }
             >
-              {wishlistMode ? (
-                <div className="article-quantity-row">
-                  <div className="article-quantity-heading">
-                    <span className="article-variant-label">Menge</span>
-                    {veLabel ? (
-                      <span className="article-quantity-ve">{veLabel}</span>
-                    ) : null}
-                  </div>
-                  <div className="cart-qty-control">
-                    <button
-                      type="button"
-                      className="cart-qty-btn"
-                      disabled={quantity <= 1}
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      aria-label="Menge verringern"
-                    >
-                      −
-                    </button>
-                    <span className="cart-qty-value">{quantity}</span>
-                    <button
-                      type="button"
-                      className="cart-qty-btn"
-                      disabled={quantity >= 99}
-                      onClick={() => setQuantity((q) => Math.min(99, q + 1))}
-                      aria-label="Menge erhöhen"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
               <div
                 className={
-                  wishlistMode ? "article-step-actions" : "nav-buttons"
+                  wishlistMode
+                    ? "article-step-actions article-step-actions--desktop"
+                    : "nav-buttons"
                 }
               >
-                {wishlistMode ? (
-                  <Link
-                    href={`/c/${resolvedCatalogSlug}/scan`}
-                    className="cart-btn-outline"
-                  >
-                    Zurück
-                  </Link>
-                ) : null}
                 <button
                   type="button"
-                  className={wishlistMode ? "cart-btn-primary" : "btn-primary"}
-                  disabled={!variantSelection.isVariantSelectionComplete}
-                  onClick={() => {
-                    if (wishlistSkipsOrderStep && !WIZARD_HAENDLER_STEP_ENABLED) {
-                      finish();
-                      return;
-                    }
-                    setStep(afterProductStep);
-                  }}
+                  className={
+                    wishlistMode
+                      ? "cart-btn-primary article-add-to-cart-btn"
+                      : "btn-primary"
+                  }
+                  disabled={
+                    wishlistMode
+                      ? false
+                      : !variantSelection.isVariantSelectionComplete
+                  }
+                  onClick={handleProductContinue}
                 >
-                  {wishlistMode && !WIZARD_HAENDLER_STEP_ENABLED
-                    ? "In Warenkorb speichern →"
-                    : "Weiter zur Bestellung →"}
+                  {wishlistMode && !WIZARD_HAENDLER_STEP_ENABLED ? (
+                    <>
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
+                      >
+                        <circle cx="9" cy="20" r="1.5" />
+                        <circle cx="17" cy="20" r="1.5" />
+                        <path d="M2 3h2l2.2 12.3a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 7H6" />
+                      </svg>
+                      In den Warenkorb
+                    </>
+                  ) : (
+                    "Weiter zur Bestellung →"
+                  )}
                 </button>
+                {wishlistMode ? (
+                  <p className="article-cta-hint">
+                    Tippen ohne vollständige Auswahl springt zum offenen Feld,
+                    nichts geht verloren.
+                  </p>
+                ) : null}
               </div>
             </ProductDetailStep>
-            {!variantSelection.isVariantSelectionComplete &&
-            variantSelection.hasVariants ? (
-              <p className="mt-3 text-center text-base text-quinary">
-                Bitte wähle alle Varianten aus, um fortzufahren.
-              </p>
+
+            {showArticleMobileSticky ? (
+              <div ref={articleStickyRef} className="article-mobile-sticky">
+                <div className="article-mobile-sticky-meta">
+                  <span className="article-mobile-sticky-label">
+                    Preis netto, zzgl. {Math.round(displayProduct.taxRate * 100)}{" "}
+                    % MwSt.
+                  </span>
+                  <span className="article-mobile-sticky-price">
+                    {variantSelection.hasVariants &&
+                    !variantSelection.isVariantSelectionComplete
+                      ? `ab ${formatEur(displayProduct.unitPriceExclTax)}`
+                      : formatEur(displayProduct.unitPriceExclTax)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="cart-btn-primary article-add-to-cart-btn"
+                  onClick={handleProductContinue}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <circle cx="9" cy="20" r="1.5" />
+                    <circle cx="17" cy="20" r="1.5" />
+                    <path d="M2 3h2l2.2 12.3a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 7H6" />
+                  </svg>
+                  In den Warenkorb
+                </button>
+              </div>
             ) : null}
           </>
         )}

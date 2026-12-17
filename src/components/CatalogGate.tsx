@@ -39,7 +39,7 @@ export function CatalogGate({ productSku, reason, catalogSlug }: Props) {
             )}
           </p>
           <div className="nav-buttons mt-6">
-            <Link href={`/c/${slug}/scan`} className="btn-primary">
+            <Link href={`/c/${slug}`} className="btn-primary">
               Artikel-QR scannen
             </Link>
             <Link href={`/c/${slug}`} className="btn-secondary">

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getCatalog } from "@/lib/catalog";
-import { fetchArticleBySku, getProductSourceLabel } from "@/lib/product-source";
+import {
+  getProductSourceLabel,
+  resolveCatalogArticle,
+} from "@/lib/product-source";
 import { isShopApiConfigured } from "@/lib/shop-api/config";
 import {
   mergeScanGrant,
@@ -43,8 +46,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unknown_catalog" }, { status: 404 });
   }
 
-  const product = await fetchArticleBySku(sku);
-  if (!product) {
+  const resolved = await resolveCatalogArticle(sku);
+  if (!resolved) {
     return NextResponse.json(
       {
         error: "article_not_found",
@@ -56,21 +59,32 @@ export async function POST(request: Request) {
     );
   }
 
-  const existing = await readScanGrant();
-  const grant = mergeScanGrant(existing, catalogSlug, product.sku);
-  // Also allow parent route SKU when the scanned code resolves to a variant child
-  // whose display sku matches product.sku; grant the requested sku too if different.
-  const withRequested =
-    sku !== product.sku ? mergeScanGrant(grant, catalogSlug, sku) : grant;
+  const { product, requestedSku, initialVariantArtnum } = resolved;
 
-  const token = sealScanGrant(withRequested);
-  const maxAge = Math.max(1, withRequested.exp - Math.floor(Date.now() / 1000));
+  const existing = await readScanGrant();
+  // Grant parent (configure route) and child/requested SKUs so either URL works.
+  let grant = mergeScanGrant(existing, catalogSlug, product.sku);
+  if (requestedSku !== product.sku) {
+    grant = mergeScanGrant(grant, catalogSlug, requestedSku);
+  }
+  if (
+    initialVariantArtnum &&
+    initialVariantArtnum !== product.sku &&
+    initialVariantArtnum !== requestedSku
+  ) {
+    grant = mergeScanGrant(grant, catalogSlug, initialVariantArtnum);
+  }
+
+  const token = sealScanGrant(grant);
+  const maxAge = Math.max(1, grant.exp - Math.floor(Date.now() / 1000));
 
   const res = NextResponse.json({
     product,
+    requestedSku,
+    ...(initialVariantArtnum ? { initialVariantArtnum } : {}),
     source: getProductSourceLabel(),
     api_configured: isShopApiConfigured(),
-    grant: { catalog: withRequested.catalog, skus: withRequested.skus },
+    grant: { catalog: grant.catalog, skus: grant.skus },
   });
 
   res.cookies.set(SCAN_GRANT_COOKIE, token, scanGrantCookieOptions(maxAge));

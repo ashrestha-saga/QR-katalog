@@ -7,7 +7,6 @@ import {
   shouldShowShortDescription,
 } from "@/lib/product-format";
 import { ArticleConfigInfoCard } from "./ArticleConfigInfoCard";
-import { ProductSideSummary } from "./ProductSideSummary";
 import { VariantSelector } from "./VariantSelector";
 import type { VariantSelectionState } from "@/hooks/useVariantSelection";
 
@@ -19,6 +18,10 @@ type Props = {
   balancedLayout?: boolean;
   /** Menge for Gesamtpreis on the config card */
   quantity?: number;
+  onQuantityChange?: (quantity: number) => void;
+  veLabel?: string | null;
+  /** Parent view: back + title + description above the media column */
+  mediaIntro?: React.ReactNode;
 };
 
 type VariantSelectorProps = Pick<
@@ -189,25 +192,49 @@ function InfoIcon() {
 function ArticleProductCard({
   product,
   onOpenDetails,
+  configurationLine,
+  recognizedSku = false,
 }: {
   product: Product;
   onOpenDetails: () => void;
+  /** Overrides variant line (e.g. live selection: "Weißaluminium | comfort, karminrot") */
+  configurationLine?: string | null;
+  /** Catalog mobile/desktop line: "Bestellnummer … erkannt" */
+  recognizedSku?: boolean;
 }) {
+  const variantLine =
+    configurationLine?.trim() ||
+    formatVariantWithUnit(product) ||
+    null;
+
   return (
     <div className="article-product-card">
-      <ProductSideSummary
-        product={product}
-        showThumb={false}
-        compact
-        nameClassName="article-product-name"
-      />
+      <div className="min-w-0 text-left">
+        <div className="article-product-sku">
+          {recognizedSku ? (
+            <>
+              Bestellnummer{" "}
+              <strong className="font-semibold text-secondary">
+                {product.sku}
+              </strong>{" "}
+              erkannt
+            </>
+          ) : (
+            <>Artikel {product.sku}</>
+          )}
+        </div>
+        <div className="article-product-name">{product.name}</div>
+        {variantLine ? (
+          <div className="article-product-spec">{variantLine}</div>
+        ) : null}
+      </div>
       <button
         type="button"
         className="article-product-details-link"
         onClick={onOpenDetails}
       >
         <InfoIcon />
-        Produktdetails ansehen
+        Technische Daten und Beschreibung
       </button>
     </div>
   );
@@ -394,6 +421,9 @@ export function ProductDetailStep({
   children,
   balancedLayout = false,
   quantity = 1,
+  onQuantityChange,
+  veLabel,
+  mediaIntro,
 }: Props) {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -409,22 +439,38 @@ export function ProductDetailStep({
       : null;
 
   const hasVariants = variantSelection?.hasVariants ?? false;
+  /** Catalog configure chrome (balanced columns + price/qty) — variants optional */
+  const catalogLayout = balancedLayout;
+  const optionTotal = variantSelection?.labels.length ?? 0;
+  const optionSelected =
+    variantSelection?.selectedValues.filter((value) => Boolean(value))
+      .length ?? 0;
+  const configurationLine = hasVariants
+    ? (variantSelection?.selectedValues ?? [])
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .join(" | ") || null
+    : product.shortDescription?.trim() || null;
 
   return (
     <>
       <div
         className={[
           "article-step-layout",
-          hasVariants ? "" : "article-step-layout--simple",
-          balancedLayout ? "article-step-layout--balanced" : "",
+          !catalogLayout && !hasVariants ? "article-step-layout--simple" : "",
+          catalogLayout ? "article-step-layout--balanced" : "",
         ]
           .filter(Boolean)
           .join(" ")}
       >
         <div className="article-step-media">
-          <ProductImageCarousel product={product} tall={!hasVariants} />
+          {mediaIntro}
+          <ProductImageCarousel
+            product={product}
+            tall={!catalogLayout && !hasVariants}
+          />
 
-          {hasVariants ? (
+          {hasVariants && !catalogLayout ? (
             <ArticleProductCard
               product={product}
               onOpenDetails={() => setIsModalOpen(true)}
@@ -432,22 +478,90 @@ export function ProductDetailStep({
           ) : null}
         </div>
 
-        {selectorProps || children || !hasVariants ? (
+        {selectorProps || children || catalogLayout || !hasVariants ? (
           <div className="article-step-config">
-            {!hasVariants ? (
+            {catalogLayout || !hasVariants ? (
               <ArticleProductCard
                 product={product}
                 onOpenDetails={() => setIsModalOpen(true)}
+                configurationLine={configurationLine}
+                recognizedSku={catalogLayout}
               />
             ) : null}
+            {catalogLayout && hasVariants && optionTotal > 0 ? (
+              <p className="article-options-status" aria-live="polite">
+                {optionSelected} von {optionTotal} Optionen gewählt
+              </p>
+            ) : null}
             {selectorProps ? <VariantSelector {...selectorProps} /> : null}
-            <ArticleConfigInfoCard
-              product={product}
-              hasVariants={hasVariants}
-              isComplete={variantSelection?.isVariantSelectionComplete ?? true}
-              selectedVariant={variantSelection?.selectedVariant}
-              quantity={quantity}
-            />
+            {catalogLayout && onQuantityChange ? (
+              <div className="article-price-qty-row">
+                <ArticleConfigInfoCard
+                  product={product}
+                  hasVariants={hasVariants}
+                  isComplete={
+                    variantSelection?.isVariantSelectionComplete ?? true
+                  }
+                  selectedVariant={variantSelection?.selectedVariant}
+                  quantity={quantity}
+                  parentLayout
+                />
+                <div className="article-quantity-card">
+                  <div className="article-quantity-card-top">
+                    <span className="article-quantity-card-label">Menge</span>
+                    {veLabel ? (
+                      <span className="article-quantity-ve">{veLabel}</span>
+                    ) : null}
+                    <div className="cart-qty-control">
+                      <button
+                        type="button"
+                        className="cart-qty-btn"
+                        disabled={quantity <= 1}
+                        onClick={() =>
+                          onQuantityChange(Math.max(1, quantity - 1))
+                        }
+                        aria-label="Menge verringern"
+                      >
+                        −
+                      </button>
+                      <span className="cart-qty-value">{quantity}</span>
+                      <button
+                        type="button"
+                        className="cart-qty-btn"
+                        disabled={quantity >= 99}
+                        onClick={() =>
+                          onQuantityChange(Math.min(99, quantity + 1))
+                        }
+                        aria-label="Menge erhöhen"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <div className="article-quantity-order-no" aria-live="polite">
+                    <span className="article-quantity-order-no-label">
+                      Bestell-Nr.
+                    </span>
+                    <span className="article-quantity-order-no-value">
+                      {hasVariants &&
+                      !(variantSelection?.isVariantSelectionComplete ?? true)
+                        ? "nach Auswahl"
+                        : product.sku}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <ArticleConfigInfoCard
+                product={product}
+                hasVariants={hasVariants}
+                isComplete={
+                  variantSelection?.isVariantSelectionComplete ?? true
+                }
+                selectedVariant={variantSelection?.selectedVariant}
+                quantity={quantity}
+              />
+            )}
             {children}
           </div>
         ) : null}

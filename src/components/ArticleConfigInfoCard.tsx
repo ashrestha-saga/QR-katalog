@@ -11,6 +11,8 @@ type Props = {
   selectedVariant?: NormalizedVariant | null;
   /** Menge — Gesamtpreis updates with this (step 1) */
   quantity?: number;
+  /** Parent configure layout from Hybrid screendesign */
+  parentLayout?: boolean;
 };
 
 function formatConfiguration(
@@ -53,19 +55,66 @@ export function ArticleConfigInfoCard({
   isComplete,
   selectedVariant,
   quantity = 1,
+  parentLayout = false,
 }: Props) {
   const taxRateLabel = Math.round(product.taxRate * 100);
   const qty = Math.max(1, Math.floor(quantity));
-  const showPrice = (!hasVariants || isComplete) && product.unitPriceExclTax > 0;
+  const showPrice = product.unitPriceExclTax > 0;
   const pzn = product.mpzn?.trim();
   const listPrice = product.listPriceExclTax;
   const showUvp =
     showPrice &&
+    isComplete &&
     listPrice !== undefined &&
     listPrice > product.unitPriceExclTax;
-  const totalPrice = roundMoney(product.unitPriceExclTax * qty);
+  const unitPrice = product.unitPriceExclTax;
+  const totalPrice = roundMoney(unitPrice * qty);
   const listTotal =
     listPrice !== undefined ? roundMoney(listPrice * qty) : undefined;
+
+  if (parentLayout) {
+    const orderNumber =
+      hasVariants && !isComplete
+        ? "nach Auswahl"
+        : formatArticleNumber(hasVariants, isComplete, product.sku);
+    const priceLabel = !showPrice
+      ? "—"
+      : hasVariants && !isComplete
+        ? `ab ${formatEur(unitPrice)}`
+        : formatEur(unitPrice);
+
+    return (
+      <div
+        className="article-config-info-card article-config-info-card--parent"
+        aria-live="polite"
+      >
+        <div className="article-config-info-parent-body">
+          <div className="article-config-info-row">
+            <span className="article-config-info-label">Bestell-Nr.</span>
+            <span
+              className={
+                hasVariants && !isComplete
+                  ? "article-config-info-muted"
+                  : "article-config-info-value"
+              }
+            >
+              {orderNumber}
+            </span>
+          </div>
+          <div className="article-config-info-row">
+            <span className="article-config-info-label">Preis netto</span>
+            <span className="article-config-info-price-current">
+              {priceLabel}
+            </span>
+          </div>
+        </div>
+        <p className="article-config-info-footnote">
+          zzgl. {taxRateLabel} % MwSt. Tagesaktueller Shoppreis, kann vom
+          Katalogpreis abweichen.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="article-config-info-card" aria-live="polite">
@@ -92,13 +141,13 @@ export function ArticleConfigInfoCard({
 
       <div className="article-config-info-row article-config-info-row-price">
         <span className="article-config-info-label">Gesamtbetrag</span>
-        {showPrice ? (
+        {showPrice && isComplete ? (
           <span className="article-config-info-unit-price">
             (à {formatEur(product.unitPriceExclTax)})
           </span>
         ) : null}
         <div className="article-config-info-value-stack">
-          {showPrice ? (
+          {showPrice && (!hasVariants || isComplete) ? (
             <span className="article-config-info-price-pair">
               {showUvp && listTotal !== undefined ? (
                 <span className="article-config-info-price-uvp">

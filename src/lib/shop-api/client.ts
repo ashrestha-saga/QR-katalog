@@ -169,6 +169,29 @@ async function shopApiPost<T>(
   return data;
 }
 
+async function mapArticlesFromResponse(
+  data: unknown,
+  logLabel: string,
+  requested: number
+): Promise<Product[]> {
+  const records = extractArticlesFromResponse(data);
+  const products: Product[] = [];
+
+  for (const record of records) {
+    const product = mapOxidArticleToProduct(record);
+    if (product) products.push(product);
+  }
+
+  console.info("[shop-api] articles mapped", {
+    by: logLabel,
+    requested,
+    records: records.length,
+    products: products.length,
+  });
+
+  return products;
+}
+
 /** Fetch one or more articles by OXID article number (OXARTNUM / oxartnum). */
 export async function fetchArticlesFromShopApi(
   articleNumbers: string[]
@@ -186,27 +209,46 @@ export async function fetchArticlesFromShopApi(
     true
   );
 
-  const records = extractArticlesFromResponse(data);
-  const products: Product[] = [];
+  return mapArticlesFromResponse(data, "oxartnum", numbers.length);
+}
 
-  for (const record of records) {
-    const product = mapOxidArticleToProduct(record);
-    if (product) products.push(product);
+/** Fetch one or more articles by OXID internal id (`oxid`). */
+export async function fetchArticlesByOxidFromShopApi(
+  oxidIds: string[]
+): Promise<Product[]> {
+  if (!isShopApiConfigured()) {
+    throw new Error("Shop API is not configured");
   }
 
-  console.info("[shop-api] articles mapped", {
-    requested: numbers.length,
-    records: records.length,
-    products: products.length,
-  });
+  const ids = [...new Set(oxidIds.map((n) => n.trim()).filter(Boolean))];
+  if (ids.length === 0) return [];
 
-  return products;
+  const data = await shopApiPost<unknown>(
+    "/index.php?cl=articleapi&fnc=getArticles",
+    { oxid: ids },
+    true
+  );
+
+  return mapArticlesFromResponse(data, "oxid", ids.length);
 }
 
 export async function fetchArticleFromShopApi(sku: string): Promise<Product | null> {
   const products = await fetchArticlesFromShopApi([sku]);
   return (
     products.find((p) => p.sku === sku) ??
+    products[0] ??
+    null
+  );
+}
+
+export async function fetchArticleByOxidFromShopApi(
+  oxidId: string
+): Promise<Product | null> {
+  const trimmed = oxidId.trim();
+  if (!trimmed) return null;
+  const products = await fetchArticlesByOxidFromShopApi([trimmed]);
+  return (
+    products.find((p) => p.oxidId === trimmed) ??
     products[0] ??
     null
   );

@@ -19,18 +19,20 @@ export function CartIconButton({ catalogSlug, href }: Props) {
   return (
     <Link
       href={href}
-      className={count > 0 ? "cart-pill-btn" : "cart-icon-btn"}
+      className={count > 0 ? "cart-pill-btn" : "cart-icon-btn cart-icon-btn-labeled"}
       aria-label={label}
     >
       <CartIcon />
       {count > 0 ? (
         <>
           <span className="cart-pill-label">
-            {count} Pos.
+            {count === 1 ? "1 Position" : `${count} Positionen`}
           </span>
           <span className="cart-pill-badge">{count}</span>
         </>
-      ) : null}
+      ) : (
+        <span className="cart-icon-label">Warenkorb</span>
+      )}
     </Link>
   );
 }

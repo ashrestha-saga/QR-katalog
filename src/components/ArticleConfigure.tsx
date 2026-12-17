@@ -17,9 +17,19 @@ type Props = {
   product: Product;
   /** Cart line SKU when editing an existing entry from the Warenkorb */
   editCartSku?: string;
+  /**
+   * Prefill variant selection when opening a child SKU that resolved to its
+   * parent (no cart line yet).
+   */
+  initialVariantArtnum?: string;
 };
 
-export function ArticleConfigure({ catalog, product, editCartSku }: Props) {
+export function ArticleConfigure({
+  catalog,
+  product,
+  editCartSku,
+  initialVariantArtnum,
+}: Props) {
   const [existing, setExisting] = useState<ConfiguredCartLine | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
@@ -27,17 +37,21 @@ export function ArticleConfigure({ catalog, product, editCartSku }: Props) {
   useEffect(() => {
     setCatalogSession(catalog.slug);
 
-    const lineSku = editCartSku ?? product.sku;
+    const lineSku = editCartSku ?? initialVariantArtnum ?? product.sku;
     const existingLine = getCartLine(catalog.slug, lineSku) ?? null;
     setExisting(existingLine);
     setShowDuplicateWarning(Boolean(existingLine));
     setHydrated(true);
-  }, [catalog.slug, product.sku, editCartSku]);
+  }, [catalog.slug, product.sku, editCartSku, initialVariantArtnum]);
 
   return (
     <CatalogAppShell
       catalog={catalog}
-      brandSubtitle=""
+      brandSubtitle={
+        catalog.edition
+          ? `${catalog.title} · AUSGABE ${catalog.edition}`
+          : catalog.title
+      }
       brandBadge=""
       unifiedCard
     >
@@ -84,6 +98,9 @@ export function ArticleConfigure({ catalog, product, editCartSku }: Props) {
           <RoutingWizard
             product={product}
             initialSelection={existing ?? undefined}
+            initialVariantArtnum={
+              existing ? undefined : initialVariantArtnum
+            }
             wishlistMode
             catalogSlug={catalog.slug}
             useShell={false}

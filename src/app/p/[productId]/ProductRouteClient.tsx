@@ -16,6 +16,7 @@ type Props = {
   catalogSlug: string | null;
   fromScan: boolean;
   forceWizard?: boolean;
+  initialVariantArtnum?: string;
 };
 
 export function ProductRouteClient({
@@ -23,6 +24,7 @@ export function ProductRouteClient({
   catalogSlug,
   fromScan,
   forceWizard = false,
+  initialVariantArtnum,
 }: Props) {
   const router = useRouter();
   const [gate, setGate] = useState<"checking" | "allowed">("checking");
@@ -36,7 +38,7 @@ export function ProductRouteClient({
       canLoadArticle(product.sku, slug, fromScan);
 
     if (!allowed) {
-      router.replace(`/c/${slug}/scan`);
+      router.replace(`/c/${slug}`);
       return;
     }
 
@@ -70,5 +72,11 @@ export function ProductRouteClient({
   if (mode === "fast") return <FastRedirect product={product} />;
   const resolvedCatalogSlug =
     catalogSlug ?? getCatalogSession() ?? DEFAULT_CATALOG_SLUG;
-  return <RoutingWizard product={product} catalogSlug={resolvedCatalogSlug} />;
+  return (
+    <RoutingWizard
+      product={product}
+      catalogSlug={resolvedCatalogSlug}
+      initialVariantArtnum={initialVariantArtnum}
+    />
+  );
 }

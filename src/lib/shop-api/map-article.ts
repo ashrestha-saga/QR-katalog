@@ -210,6 +210,7 @@ export function mapOxidArticleToProduct(
     "articleid",
     "ARTICLEID",
   ]);
+  const parentOxidId = pickString(record, ["oxparentid", "OXPARENTID"]);
 
   const price =
     pickNumber(record, [
@@ -261,6 +262,7 @@ export function mapOxidArticleToProduct(
   return {
     sku,
     ...(oxidId ? { oxidId } : {}),
+    ...(parentOxidId ? { parentOxidId } : {}),
     name,
     ...(shortDescription ? { shortDescription } : {}),
     ...(description ? { description } : {}),

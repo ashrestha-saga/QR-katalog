@@ -2,13 +2,22 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
+import { useStickyAboveFooter } from "@/hooks/useStickyAboveFooter";
 import type { Catalog } from "@/lib/catalog";
 import { setCatalogSession } from "@/lib/catalog-session";
 import { type Product } from "@/lib/mock-data";
 import { requestScanGrant } from "@/lib/request-scan-grant";
 import { WIZARD_HAENDLER_STEP_ENABLED } from "@/lib/wizard-config";
 import {
+  calcBasketTotals,
   calcBasketTotalsWithShipping,
   calcLineTotals,
   formatEur,
@@ -25,17 +34,49 @@ import {
   type ConfiguredCartLine,
 } from "@/lib/wishlist-session";
 import { isShopCheckoutEnabled } from "@/lib/order-mode";
-import { formatVeLabel, shouldShowShortDescription } from "@/lib/product-format";
+import { shouldShowShortDescription } from "@/lib/product-format";
 import { CatalogAppShell } from "./CatalogAppShell";
 import { OrderInquiryModal, type InquiryLine } from "./OrderInquiryModal";
 import { ProductThumb } from "./ProductThumb";
 
-function formatArticleMeta(product: Product): string {
-  const ve = formatVeLabel(product.unitName);
-  return ve
-    ? `Art. Nr. ${product.sku} · ${ve}`
-    : `Art. Nr. ${product.sku}`;
+const UNDO_VISIBLE_MS = 6000;
+
+const SHOP_HANDOFF_NOTE =
+  "Sie wechseln zum Shop. Ihr Warenkorb wird übernommen, die Bestellung schließen Sie dort ab.";
+
+const SHOP_PRIVACY_NOTE =
+  "Mit dem Wechsel zum Shop werden die für die Bestellung erforderlichen Artikeldaten übergeben (Art. 6 Abs. 1 lit. b DSGVO). In dieser App werden keine personenbezogenen Daten erhoben.";
+
+function formatVariantLine(product: Product): string | null {
+  const raw = product.variant?.trim();
+  if (raw) {
+    return raw
+      .split("|")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (shouldShowShortDescription(product)) {
+    return product.shortDescription?.trim() || null;
+  }
+  return null;
 }
+
+function formatCatalogOrderMeta(product: Product): string {
+  const catalogSku = product.parentSku?.trim() || product.sku;
+  const orderSku = product.sku;
+  if (catalogSku !== orderSku) {
+    return `Katalog-Nr. ${catalogSku} · Bestell-Nr. ${orderSku}`;
+  }
+  return `Bestell-Nr. ${orderSku}`;
+}
+
+type PendingRemoval = {
+  line: ConfiguredCartLine;
+  product?: Product;
+  /** Index in the list where the card sat — undo bar renders here */
+  index: number;
+};
 
 type Props = {
   catalog: Catalog;
@@ -46,8 +87,10 @@ type RedirectEntry = {
   url: string;
 };
 
-const SHOP_CHECKOUT_NOTE =
-  "Mit Klick auf „Weiter zur Bestellung“ werden die für die Bearbeitung Ihrer Bestellung erforderlichen Daten an das Shopsystem übertragen. Die Verarbeitung erfolgt gemäß Art. 6 Abs. 1 lit. b DSGVO. Es werden keine zusätzlichen personenbezogenen Daten erhoben.";
+type HandoffSummary = {
+  positionCount: number;
+  totalInclTax: number;
+};
 
 function TrashIcon() {
   return (
@@ -90,6 +133,29 @@ function ArrowRightIcon() {
   );
 }
 
+function QrCodeIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <path d="M14 14h3v3" />
+      <path d="M21 14v7h-7" />
+      <path d="M14 21h3" />
+    </svg>
+  );
+}
+
 type CartLineRowProps = {
   line: ConfiguredCartLine;
   product: Product;
@@ -112,9 +178,7 @@ function CartLineRow({
     product.unitPriceExclTax,
     product.taxRate
   );
-  const variantLine =
-    product.variant?.trim() ||
-    (shouldShowShortDescription(product) ? product.shortDescription?.trim() : null);
+  const variantLine = formatVariantLine(product);
   const editing = editBusySku === line.sku;
 
   return (
@@ -138,38 +202,49 @@ function CartLineRow({
           {variantLine ? (
             <p className="cart-line-variant">{variantLine}</p>
           ) : null}
-          <p className="cart-line-meta">{formatArticleMeta(product)}</p>
+          <p className="cart-line-meta">{formatCatalogOrderMeta(product)}</p>
+          <p className="cart-line-delivery">Lieferzeit 10–15 Werktage</p>
         </div>
       </div>
 
       <div className="cart-line-bottom">
-        <div className="cart-qty-control">
+        <div className="cart-line-controls">
+          <div className="cart-qty-control">
+            <button
+              type="button"
+              className="cart-qty-btn"
+              disabled={line.quantity <= 1}
+              onClick={() => onQuantityChange(line.sku, line.quantity - 1)}
+              aria-label="Menge verringern"
+            >
+              −
+            </button>
+            <span className="cart-qty-value">{line.quantity}</span>
+            <button
+              type="button"
+              className="cart-qty-btn"
+              disabled={line.quantity >= 99}
+              onClick={() => onQuantityChange(line.sku, line.quantity + 1)}
+              aria-label="Menge erhöhen"
+            >
+              +
+            </button>
+          </div>
+
           <button
             type="button"
-            className="cart-qty-btn"
-            disabled={line.quantity <= 1}
-            onClick={() => onQuantityChange(line.sku, line.quantity - 1)}
-            aria-label="Menge verringern"
+            className="cart-line-edit-link"
+            disabled={editing}
+            onClick={() => onEdit(line)}
           >
-            −
-          </button>
-          <span className="cart-qty-value">{line.quantity}</span>
-          <button
-            type="button"
-            className="cart-qty-btn"
-            disabled={line.quantity >= 99}
-            onClick={() => onQuantityChange(line.sku, line.quantity + 1)}
-            aria-label="Menge erhöhen"
-          >
-            +
+            {editing ? "Wird geladen…" : "Ausführung ändern"}
           </button>
         </div>
 
-        <span className="cart-line-unit-price">
-          (à {formatEur(lineTotals.unitPriceExclTax)})
-        </span>
-
         <div className="cart-line-pricing">
+          <span className="cart-line-unit-price">
+            Einzelpreis {formatEur(lineTotals.unitPriceExclTax)}
+          </span>
           <span className="cart-line-total-price">
             {formatEur(lineTotals.subtotalExclTax)}
           </span>
@@ -190,12 +265,19 @@ function CartLineRow({
 
 type CartSummaryProps = {
   catalog: Catalog;
-  basketTotals: ReturnType<typeof calcBasketTotalsWithShipping>;
+  basketTotals: {
+    subtotalExclTax: number;
+    taxAmount: number;
+    totalInclTax: number;
+    shippingNet?: number;
+  };
   taxRateLabel: number;
   shopCheckoutEnabled: boolean;
   submitting: boolean;
+  checkoutDisabled?: boolean;
   submitError: string | null;
   onCheckoutClick: () => void;
+  stickyRef?: Ref<HTMLDivElement>;
 };
 
 function CartSummary({
@@ -204,11 +286,13 @@ function CartSummary({
   taxRateLabel,
   shopCheckoutEnabled,
   submitting,
+  checkoutDisabled = false,
   submitError,
   onCheckoutClick,
+  stickyRef,
 }: CartSummaryProps) {
   const checkoutLabel = shopCheckoutEnabled
-    ? "Weiter zur Bestellung"
+    ? "Im Shop bestellen"
     : "Anfrage per E-Mail senden";
 
   return (
@@ -217,52 +301,85 @@ function CartSummary({
         <h2 className="cart-summary-title">Zusammenfassung</h2>
 
         <div className="cart-summary-row">
-          <span>Summe Artikel (netto)</span>
+          <span>Zwischensumme netto</span>
           <span>{formatEur(basketTotals.subtotalExclTax)}</span>
         </div>
         <div className="cart-summary-row">
-          <span>Versand (netto)</span>
-          <span className="font-semibold text-primary">
-            {basketTotals.shippingNet > 0
-              ? formatEur(basketTotals.shippingNet)
-              : "Kostenlos"}
+          <span>Versand</span>
+          <span>
+            {shopCheckoutEnabled
+              ? "berechnet der Shop"
+              : basketTotals.shippingNet && basketTotals.shippingNet > 0
+                ? formatEur(basketTotals.shippingNet)
+                : "Kostenlos"}
           </span>
         </div>
         <div className="cart-summary-row">
-          <span>zzgl. {taxRateLabel} % MwSt.</span>
+          <span>{taxRateLabel} % MwSt.</span>
           <span>{formatEur(basketTotals.taxAmount)}</span>
         </div>
 
-        <div className="cart-summary-total">
-          <span>Gesamtbetrag</span>
+        <div className="cart-summary-total cart-summary-total--desktop">
+          <span>Gesamtbetrag brutto</span>
           <span>{formatEur(basketTotals.totalInclTax)}</span>
         </div>
+        {shopCheckoutEnabled ? (
+          <p className="cart-summary-footnote cart-summary-footnote--desktop">
+            ohne Versandkosten
+          </p>
+        ) : null}
       </div>
 
       <div className="cart-actions-block">
+        {shopCheckoutEnabled ? (
+          <p className="cart-handoff-note cart-handoff-note--desktop">
+            {SHOP_HANDOFF_NOTE}
+          </p>
+        ) : null}
+
         <div className="cart-actions">
-          <Link
-            href={`/c/${catalog.slug}/scan`}
-            className="cart-btn-outline"
-          >
-            Weiteren Artikel scannen
-          </Link>
           <button
             type="button"
-            className="cart-btn-primary"
+            className="cart-btn-primary cart-checkout-btn--desktop"
             onClick={onCheckoutClick}
-            disabled={submitting}
+            disabled={submitting || checkoutDisabled}
           >
             {submitting ? "Wird übergeben…" : checkoutLabel}
             {!submitting ? <ArrowRightIcon /> : null}
           </button>
+          <Link href={`/c/${catalog.slug}`} className="cart-btn-outline">
+            <QrCodeIcon />
+            Weiteren Artikel scannen
+          </Link>
         </div>
 
-        <p className="cart-checkout-note">
-        {shopCheckoutEnabled ? <><span className="font-bold">Datenschutzhinweis: </span> {SHOP_CHECKOUT_NOTE}</> : ""}
-        </p>
+        {shopCheckoutEnabled ? (
+          <p className="cart-checkout-note">
+            <span className="font-semibold text-secondary">Datenschutz:</span>{" "}
+            {SHOP_PRIVACY_NOTE}
+          </p>
+        ) : null}
 
         {submitError ? <p className="geo-warn">{submitError}</p> : null}
+      </div>
+
+      <div ref={stickyRef} className="cart-mobile-sticky">
+        <div className="cart-mobile-sticky-total">
+          <span>Gesamtbetrag brutto</span>
+          <span>{formatEur(basketTotals.totalInclTax)}</span>
+        </div>
+        {shopCheckoutEnabled ? (
+          <p className="cart-mobile-sticky-note">{SHOP_HANDOFF_NOTE}</p>
+        ) : null}
+        <button
+          type="button"
+          className="cart-btn-primary"
+          onClick={onCheckoutClick}
+          disabled={submitting || checkoutDisabled}
+        >
+          {submitting ? "Wird übergeben…" : checkoutLabel}
+          {!submitting ? <ArrowRightIcon /> : null}
+        </button>
       </div>
     </aside>
   );
@@ -275,15 +392,45 @@ export function WishlistCart({ catalog }: Props) {
   const [hydrated, setHydrated] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
-  const [redirectCountdown, setRedirectCountdown] = useState(3);
-  const [redirectFailed, setRedirectFailed] = useState(false);
+  const [redirectCountdown, setRedirectCountdown] = useState(5);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [redirects, setRedirects] = useState<RedirectEntry[] | null>(null);
+  const [handoffSummary, setHandoffSummary] = useState<HandoffSummary | null>(
+    null
+  );
   const [showInquiryModal, setShowInquiryModal] = useState(false);
   const [inquirySubmitted, setInquirySubmitted] = useState(false);
   const [addedToast, setAddedToast] = useState<CartAddedToast | null>(null);
   const [editBusySku, setEditBusySku] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(
+    null
+  );
+  const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
+  const undoExpireRef = useRef<number | null>(null);
+  const undoTickRef = useRef<number | null>(null);
   const shopCheckoutEnabled = isShopCheckoutEnabled();
+  const showCartSticky = lines.length > 0 || pendingRemoval !== null;
+  const cartStickyRef = useStickyAboveFooter(showCartSticky);
+  const positionCount = lines.length;
+  const positionLabel =
+    positionCount === 1 ? "1 Position" : `${positionCount} Positionen`;
+
+  const clearUndoTimers = useCallback(() => {
+    if (undoExpireRef.current !== null) {
+      window.clearTimeout(undoExpireRef.current);
+      undoExpireRef.current = null;
+    }
+    if (undoTickRef.current !== null) {
+      window.clearInterval(undoTickRef.current);
+      undoTickRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearUndoTimers();
+    };
+  }, [clearUndoTimers]);
 
   const refreshLines = useCallback(() => {
     const nextLines = getCartLines(catalog.slug);
@@ -378,8 +525,7 @@ export function WishlistCart({ catalog }: Props) {
 
   useEffect(() => {
     if (!redirects || redirects.length === 0) return;
-    setRedirectFailed(false);
-    setRedirectCountdown(3);
+    setRedirectCountdown(5);
     setIsRedirecting(true);
   }, [redirects]);
 
@@ -388,13 +534,8 @@ export function WishlistCart({ catalog }: Props) {
 
     if (redirectCountdown <= 0) {
       setIsRedirecting(false);
-      const fallbackTimer = window.setTimeout(() => {
-        setRedirectFailed(true);
-      }, 1500);
       window.location.assign(redirects[0].url);
-      return () => {
-        window.clearTimeout(fallbackTimer);
-      };
+      return;
     }
 
     const timer = window.setTimeout(() => {
@@ -427,15 +568,74 @@ export function WishlistCart({ catalog }: Props) {
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    // Shop checkout: shipping is calculated in the shop — show goods totals only.
+    if (shopCheckoutEnabled) {
+      return calcBasketTotals(priced);
+    }
     return calcBasketTotalsWithShipping(priced, shippingTaxRate);
-  }, [lines, products, shippingTaxRate]);
+  }, [lines, products, shippingTaxRate, shopCheckoutEnabled]);
 
   const taxRateLabel = Math.round(shippingTaxRate * 100);
 
   function removeLine(sku: string) {
+    const index = lines.findIndex((entry) => entry.sku === sku);
+    const line = getCartLine(catalog.slug, sku);
+    if (!line || index < 0) return;
+
+    clearUndoTimers();
+    setPendingRemoval({
+      line,
+      product: products[sku] ?? line.product,
+      index,
+    });
+    setUndoSecondsLeft(UNDO_VISIBLE_MS / 1000);
     removeCartLine(catalog.slug, sku);
     refreshLines();
+
+    undoTickRef.current = window.setInterval(() => {
+      setUndoSecondsLeft((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+
+    undoExpireRef.current = window.setTimeout(() => {
+      clearUndoTimers();
+      setPendingRemoval(null);
+      setUndoSecondsLeft(0);
+    }, UNDO_VISIBLE_MS);
   }
+
+  function undoRemoval() {
+    if (!pendingRemoval) return;
+    clearUndoTimers();
+    const { line, product } = pendingRemoval;
+    upsertCartLine(catalog.slug, {
+      sku: line.sku,
+      quantity: line.quantity,
+      product: product ?? line.product,
+      haendlerId: line.haendlerId,
+      region: line.region,
+      remember: line.remember,
+    });
+    setPendingRemoval(null);
+    setUndoSecondsLeft(0);
+    refreshLines();
+  }
+
+  const lineListItems = useMemo(() => {
+    type ListItem =
+      | { kind: "line"; line: ConfiguredCartLine }
+      | { kind: "undo" };
+
+    const items: ListItem[] = lines.map((line) => ({ kind: "line", line }));
+    if (!pendingRemoval) return items;
+
+    const insertAt = Math.min(
+      Math.max(0, pendingRemoval.index),
+      items.length
+    );
+    items.splice(insertAt, 0, { kind: "undo" });
+    return items;
+  }, [lines, pendingRemoval]);
 
   function updateQuantity(sku: string, quantity: number) {
     const line = getCartLine(catalog.slug, sku);
@@ -506,6 +706,10 @@ export function WishlistCart({ catalog }: Props) {
         return;
       }
 
+      setHandoffSummary({
+        positionCount: lines.length,
+        totalInclTax: basketTotals.totalInclTax,
+      });
       clearCart(catalog.slug);
       setRedirects(entries);
     } catch {
@@ -513,7 +717,7 @@ export function WishlistCart({ catalog }: Props) {
     } finally {
       setSubmitting(false);
     }
-  }, [catalog.slug, lines, products]);
+  }, [catalog.slug, lines, products, basketTotals.totalInclTax]);
 
   const inquiryLines: InquiryLine[] = useMemo(
     () =>
@@ -568,7 +772,7 @@ export function WishlistCart({ catalog }: Props) {
             </p>
           </div>
           <div className="cart-actions mt-6">
-            <Link href={`/c/${catalog.slug}/scan`} className="cart-btn-primary">
+            <Link href={`/c/${catalog.slug}`} className="cart-btn-primary">
               Weiteren Artikel scannen
             </Link>
             <Link href={`/c/${catalog.slug}`} className="cart-btn-outline">
@@ -581,45 +785,57 @@ export function WishlistCart({ catalog }: Props) {
   }
 
   if (redirects) {
-    const primaryRedirect = redirects[0];
+    const positions = handoffSummary?.positionCount ?? 0;
+    const totalLabel =
+      handoffSummary !== null ? formatEur(handoffSummary.totalInclTax) : null;
+    const positionLabel =
+      positions === 1 ? "1 Position" : `${positions} Positionen`;
+
     return (
-      <CatalogAppShell catalog={catalog} brandSubtitle="" brandBadge="" unifiedCard>
-        <div className="cart-page">
-          <div className="success-message">
-            <div className="success-icon" aria-hidden>
-              ✓
+      <CatalogAppShell
+        catalog={catalog}
+        brandSubtitle={
+          catalog.edition
+            ? `${catalog.title} · AUSGABE ${catalog.edition}`
+            : catalog.title
+        }
+        brandBadge={positionLabel}
+        showCart={false}
+        unifiedCard
+      >
+        <div className="cart-page cart-page-handoff">
+          <div className="cart-handoff-card" role="status" aria-live="polite">
+            <div className="cart-handoff-spinner" aria-hidden>
+              <span className="cart-handoff-spinner-ring" />
             </div>
-            <h2 className="text-xl font-semibold text-accent-success-text">
-              Weiterleitung zum Shopsystem
-            </h2>
-            <p className="mt-2 text-sm text-accent-success-muted">
-              {redirects.length}{" "}
-              {redirects.length === 1 ? "Bestellung" : "Bestellungen"} übergeben.
-            </p>
-            <p className="mt-2 text-sm text-quinary">
-              Sie werden jetzt direkt zum Warenkorb des Shopsystems
-              weitergeleitet. Wir speichern keinerlei Informationen auf unserer
-              Seite.
-            </p>
-            {isRedirecting && (
-              <div className="mt-2 flex items-center justify-center gap-2 text-sm text-quinary">
-                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-accent-blue" />
-                Weiterleitung in {redirectCountdown} Sekunden…
-              </div>
-            )}
-            {redirectFailed && primaryRedirect ? (
-              <p className="mt-3 text-sm text-quinary">
-                Automatische Weiterleitung fehlgeschlagen.{" "}
-                <a
-                  href={primaryRedirect.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-accent-blue underline"
-                >
-                  Shop manuell öffnen
-                </a>
+
+            <h1 className="cart-handoff-title">Warenkorb wird übergeben</h1>
+
+            {totalLabel ? (
+              <p className="cart-handoff-summary">
+                {positionLabel}, {totalLabel} brutto
               </p>
-            ) : null}
+            ) : (
+              <p className="cart-handoff-summary">{positionLabel}</p>
+            )}
+
+            <p className="cart-handoff-copy">
+              Sie werden zum Warenkorb des Shops weitergeleitet und schließen die
+              Bestellung dort ab. Dort melden Sie sich an oder bestellen als
+              Gast.
+            </p>
+
+            <p className="cart-handoff-countdown">
+              Weiterleitung in {Math.max(redirectCountdown, 0)} Sekunden…
+            </p>
+
+            <div className="cart-handoff-divider" aria-hidden />
+
+            <p className="cart-handoff-footnote">
+              Die App überträgt nur die Positionen Ihres Warenkorbs. Ihr
+              Warenkorb bleibt auf diesem Gerät gespeichert, bis Sie ihn
+              leeren.
+            </p>
           </div>
         </div>
       </CatalogAppShell>
@@ -639,11 +855,45 @@ export function WishlistCart({ catalog }: Props) {
 
       <CatalogAppShell
         catalog={catalog}
-        brandSubtitle=""
+        brandSubtitle={
+          catalog.edition
+            ? `${catalog.title} · AUSGABE ${catalog.edition}`
+            : catalog.title
+        }
         brandBadge=""
         unifiedCard
       >
-        <div className="cart-page">
+        <div
+          className={`cart-page${
+            showCartSticky ? " cart-page-with-sticky" : ""
+          }`}
+        >
+          <div className="cart-mobile-nav">
+            <Link
+              href={`/c/${catalog.slug}`}
+              className="cart-mobile-nav-back"
+              aria-label="Zurück zum Katalog"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </Link>
+            <h1 className="cart-mobile-nav-title">Ihr Warenkorb</h1>
+            <div className="cart-mobile-nav-badge" aria-label={positionLabel}>
+              {positionLabel}
+            </div>
+          </div>
+
           {addedToast ? (
             <div className="cart-toast" role="status" aria-live="polite">
               <span className="cart-toast-icon" aria-hidden>
@@ -666,19 +916,15 @@ export function WishlistCart({ catalog }: Props) {
             </div>
           ) : null}
 
-          <p className="cart-page-label">Warenkorb</p>
-          <h1 className="cart-page-title">Dein Warenkorb</h1>
+          <h1 className="cart-page-title">Ihr Warenkorb</h1>
 
-          {lines.length === 0 ? (
+          {lines.length === 0 && !pendingRemoval ? (
             <div className="cart-empty">
-              <p className="text-4xl text-quinary" aria-hidden>
-                🛒
-              </p>
               <p className="mt-3 text-sm text-quinary">
                 Noch keine Artikel im Warenkorb.
               </p>
               <Link
-                href={`/c/${catalog.slug}/scan`}
+                href={`/c/${catalog.slug}`}
                 className="cart-btn-primary mt-6 inline-flex max-w-xs"
               >
                 Ersten Artikel scannen
@@ -686,34 +932,68 @@ export function WishlistCart({ catalog }: Props) {
             </div>
           ) : (
             <div className="cart-page-layout">
-              <ul className="cart-lines-list">
-                {lines.map((line) => {
-                  const product = products[line.sku] ?? line.product;
+              <div className="cart-lines-column">
+                <ul className="cart-lines-list">
+                  {lineListItems.map((item) => {
+                    if (item.kind === "undo") {
+                      return (
+                        <li key="cart-undo-slot" className="cart-undo-slot">
+                          <div
+                            className="cart-undo-bar"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            <span className="cart-undo-message">
+                              Artikel entfernt
+                              {undoSecondsLeft > 0 ? (
+                                <span className="cart-undo-timer">
+                                  {" "}
+                                  ({undoSecondsLeft}s)
+                                </span>
+                              ) : null}
+                            </span>
+                            <button
+                              type="button"
+                              className="cart-undo-action"
+                              onClick={undoRemoval}
+                            >
+                              Rückgängig
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    }
 
-                  if (!product) {
+                    const { line } = item;
+                    const product = products[line.sku] ?? line.product;
+
+                    if (!product) {
+                      return (
+                        <li key={line.sku} className="cart-line-card">
+                          <div className="product-label">
+                            Artikel {line.sku}
+                          </div>
+                          <p className="text-sm text-quinary">
+                            Artikeldaten werden geladen…
+                          </p>
+                        </li>
+                      );
+                    }
+
                     return (
-                      <li key={line.sku} className="cart-line-card">
-                        <div className="product-label">Artikel {line.sku}</div>
-                        <p className="text-sm text-quinary">
-                          Artikeldaten werden geladen…
-                        </p>
-                      </li>
+                      <CartLineRow
+                        key={line.sku}
+                        line={line}
+                        product={product}
+                        onQuantityChange={updateQuantity}
+                        onRemove={removeLine}
+                        onEdit={editCartLine}
+                        editBusySku={editBusySku}
+                      />
                     );
-                  }
-
-                  return (
-                    <CartLineRow
-                      key={line.sku}
-                      line={line}
-                      product={product}
-                      onQuantityChange={updateQuantity}
-                      onRemove={removeLine}
-                      onEdit={editCartLine}
-                      editBusySku={editBusySku}
-                    />
-                  );
-                })}
-              </ul>
+                  })}
+                </ul>
+              </div>
 
               <CartSummary
                 catalog={catalog}
@@ -721,8 +1001,10 @@ export function WishlistCart({ catalog }: Props) {
                 taxRateLabel={taxRateLabel}
                 shopCheckoutEnabled={shopCheckoutEnabled}
                 submitting={submitting}
+                checkoutDisabled={lines.length === 0}
                 submitError={submitError}
                 onCheckoutClick={handleCheckoutClick}
+                stickyRef={cartStickyRef}
               />
             </div>
           )}

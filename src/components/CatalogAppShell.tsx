@@ -12,6 +12,8 @@ type Props = {
   footer?: ReactNode;
   containerClassName?: string;
   unifiedCard?: boolean;
+  showBrand?: boolean;
+  showCart?: boolean;
 };
 
 export function CatalogAppShell({
@@ -22,17 +24,20 @@ export function CatalogAppShell({
   footer,
   containerClassName,
   unifiedCard = false,
+  showBrand = true,
+  showCart = true,
 }: Props) {
   const cartHref = `/c/${catalog.slug}/cart`;
   const homeHref = `/c/${catalog.slug}`;
 
   return (
     <AppShell
+      showBrand={showBrand}
       brandTitle={catalog.companyName}
       brandSubtitle={brandSubtitle}
       brandBadge={brandBadge}
-      cartCatalogSlug={catalog.slug}
-      cartHref={cartHref}
+      cartCatalogSlug={showCart ? catalog.slug : undefined}
+      cartHref={showCart ? cartHref : undefined}
       homeHref={homeHref}
       footer={footer}
       containerClassName={containerClassName}

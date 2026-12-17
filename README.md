@@ -56,8 +56,8 @@ variables:
 | URL | Purpose |
 |-----|---------|
 | `/` | Catalog landing (configured catalog) |
-| `/c/{slug}` | Catalog landing (cover QR target) |
-| `/c/{slug}/scan` | In-app article QR scanner |
+| `/c/{slug}` | Catalog landing (cover QR target; scan + Bestellnummer) |
+| `/c/{slug}/scan` | Redirects to catalog landing (legacy) |
 | `/c/{slug}/article/{sku}` | Article configure (qty) |
 | `/c/{slug}/cart` | Warenkorb (editable overview) |
 | `/p/{id}` | Article landing after scanning an article QR |

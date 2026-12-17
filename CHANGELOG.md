@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Mobile Hybrid layout: stacked landing SKU row, phone-first scanner tips, sticky article/cart CTAs, compact header cart pill, handoff “Gerät” footnote.
+- Cart page Hybrid layout/copy: “Ihr Warenkorb”, line card with Ausführung ändern / Einzelpreis, summary “Zwischensumme netto” + shop-calculated Versand, “Im Shop bestellen”.
 - Catalog article flow is a single configure page: variant + quantity, then “In Warenkorb speichern” goes straight to the cart (Bestellung and Weiterleitung steps removed).
 - Move Germany shipping (Versand) into the cart summary, with net tiers (≤€30 → €12.90, ≤€100 → €7.90, >€100 → free).
 - Merzljak `getArticles` request body key: `articles` → `oxartnum`.
@@ -16,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cart delete undo: dark snackbar “Artikel entfernt / Rückgängig” for 6 seconds after removing a line.
+- Variant child articles (`oxparentid` set): resolve parent via shop `getArticles` `{ oxid }`, show parent configure UI, and prefill the scanned child variant; scan grant includes both parent and child SKUs.
 - Scanner accepts full article URLs `{APP_URL}/c/{catalogSlug}/article/{sku}`: validates origin and catalog slug, extracts the SKU, then mints the scan grant (bare article numbers still work; foreign/wrong-catalog URLs are rejected).
 - Scan-grant cookie: article pages and `/api/articles` require a short-lived signed grant minted after scan (`POST /api/scan/grant`); direct `/article/{sku}` URLs redirect to `/c/{slug}/scan`.
 - Toast on the cart after adding an item (“Artikel hinzugefügt”), shown at the top of the page.

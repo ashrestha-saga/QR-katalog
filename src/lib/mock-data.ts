@@ -32,6 +32,11 @@ export type Product = {
   sku: string;
   /** OXID internal article ID (32-char) for basket addtoCart URLs */
   oxidId?: string;
+  /**
+   * OXID parent article id (`oxparentid`) when this record is a variant child.
+   * Empty/absent on parent/master articles.
+   */
+  parentOxidId?: string;
   /** Parent/master SKU when this line represents a selected variant */
   parentSku?: string;
   name: string;
